@@ -1,0 +1,243 @@
+{% extends "admin/change_list.html" %}
+{% load static %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Form Selection Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0"><i class="fas fa-graduation-cap me-2"></i>Grade Entry System</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row align-items-end">
+                        <div class="col-md-4">
+                            <label for="formSelector" class="form-label fw-bold">Select Class/Form:</label>
+                            <select class="form-select form-select-lg" id="formSelector">
+                                <option value="">-- Choose a Class --</option>
+                                {% for form_code, form_name in form_choices %}
+                                <option value="{{ form_code }}" {% if current_form == form_code %}selected{% endif %}>
+                                    {{ form_name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6" id="studentSection" style="{% if not current_form %}display: none;{% endif %}">
+                            <label for="studentSelector" class="form-label fw-bold">Select Student:</label>
+                            <div class="input-group">
+                                <input type="text" class="form-control form-control-lg"
+                                       id="studentSearch" placeholder="Type student name to search..."
+                                       autocomplete="off">
+                                <select class="form-select form-select-lg" id="studentSelector" size="1">
+                                    <option value="">-- Select a student --</option>
+                                </select>
+                                <button class="btn btn-success btn-lg" type="button" id="addGradeBtn" disabled>
+                                    <i class="fas fa-plus me-1"></i>Add Grade
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-2">
+                            <button class="btn btn-outline-primary btn-lg w-100" type="button" id="refreshBtn">
+                                <i class="fas fa-sync-alt me-1"></i>Refresh
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Current Selection Info -->
+    {% if current_form %}
+    <div class="row mb-3">
+        <div class="col-12">
+            <div class="alert alert-info">
+                <i class="fas fa-info-circle me-2"></i>
+                <strong>Current Selection:</strong> {{ current_form_display }}
+                {% if student_count %}
+                <span class="badge bg-secondary ms-2">{{ student_count }} students</span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Existing Grades Table -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h6 class="mb-0">
+                        <i class="fas fa-table me-2"></i>
+                        Existing Grades
+                        {% if current_form %}
+                        for {{ current_form_display }}
+                        {% endif %}
+                    </h6>
+                </div>
+                <div class="card-body p-0">
+                    {{ block.super }}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extrahead %}
+{{ block.super }}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+<style>
+    .card-header {
+        font-weight: 600;
+    }
+    .form-select-lg {
+        font-size: 1.1rem;
+    }
+    .btn-lg {
+        font-size: 1.1rem;
+    }
+    #studentSelector {
+        max-height: 200px;
+        overflow-y: auto;
+    }
+    .alert-info {
+        border-left: 4px solid #0dcaf0;
+    }
+</style>
+{% endblock %}
+
+{% block footer %}
+{{ block.super }}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const formSelector = document.getElementById('formSelector');
+    const studentSection = document.getElementById('studentSection');
+    const studentSearch = document.getElementById('studentSearch');
+    const studentSelector = document.getElementById('studentSelector');
+    const addGradeBtn = document.getElementById('addGradeBtn');
+    const refreshBtn = document.getElementById('refreshBtn');
+
+    let studentsData = [];
+    let currentForm = '{{ current_form|default:"" }}';
+
+    // Form selection change
+    formSelector.addEventListener('change', function() {
+        currentForm = this.value;
+        if (currentForm) {
+            studentSection.style.display = 'block';
+            loadStudents(currentForm);
+            updateURL({ 'student__form__exact': currentForm });
+        } else {
+            studentSection.style.display = 'none';
+            studentSelector.innerHTML = '<option value="">-- Select a student --</option>';
+            addGradeBtn.disabled = true;
+            updateURL({});
+        }
+    });
+
+    // Student search functionality
+    studentSearch.addEventListener('input', function() {
+        const searchTerm = this.value.toLowerCase();
+        filterStudents(searchTerm);
+    });
+
+    // Student selection change
+    studentSelector.addEventListener('change', function() {
+        addGradeBtn.disabled = !this.value;
+    });
+
+    // Add grade button
+    addGradeBtn.addEventListener('click', function() {
+        const studentId = studentSelector.value;
+        if (studentId && currentForm) {
+            // Redirect to add grade form with pre-selected student
+            window.location.href = `add/?student=${studentId}&_changelist_filters=student__form__exact%3D${currentForm}`;
+        }
+    });
+
+    // Refresh button
+    refreshBtn.addEventListener('click', function() {
+        if (currentForm) {
+            loadStudents(currentForm);
+        }
+        location.reload();
+    });
+
+    // Load students for selected form
+    function loadStudents(form) {
+        studentSelector.innerHTML = '<option value="">Loading students...</option>';
+        studentSearch.value = '';
+        addGradeBtn.disabled = true;
+
+        fetch(`{% url 'grades:ajax_load_students' %}?form=${form}`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    studentSelector.innerHTML = '<option value="">Error loading students</option>';
+                    return;
+                }
+
+                let options = '<option value="">-- Select a student --</option>';
+                data.students.forEach(student => {
+                    options += `<option value="${student.id}">${student.full_name}</option>`;
+                });
+                studentSelector.innerHTML = options;
+                studentsData = data.students;
+            })
+            .catch(error => {
+                console.error('Error loading students:', error);
+                studentSelector.innerHTML = '<option value="">Error loading students</option>';
+            });
+    }
+
+    // Filter students based on search term
+    function filterStudents(searchTerm) {
+        const options = studentSelector.querySelectorAll('option');
+        let visibleCount = 0;
+
+        options.forEach(option => {
+            if (option.value === '') return; // Skip placeholder option
+
+            const text = option.textContent.toLowerCase();
+            const isVisible = text.includes(searchTerm);
+            option.style.display = isVisible ? '' : 'none';
+            if (isVisible) visibleCount++;
+        });
+
+        // Update placeholder text
+        const placeholder = studentSelector.querySelector('option[value=""]');
+        if (placeholder) {
+            placeholder.textContent = visibleCount === 0 && searchTerm ?
+                `No students found for "${searchTerm}"` :
+                '-- Select a student --';
+        }
+
+        // Re-enable the selector if there are visible options
+        studentSelector.disabled = visibleCount === 0;
+    }
+
+    // Update URL with current filters
+    function updateURL(params) {
+        const url = new URL(window.location);
+        // Clear existing filters
+        for (let key of url.searchParams.keys()) {
+            if (key.includes('__exact') || key.includes('q')) {
+                url.searchParams.delete(key);
+            }
+        }
+        // Add new params
+        Object.keys(params).forEach(key => {
+            url.searchParams.set(key, params[key]);
+        });
+        window.history.replaceState({}, '', url);
+    }
+
+    // Initialize
+    if (currentForm) {
+        loadStudents(currentForm);
+    }
+});
+</script>
+{% endblock %}
